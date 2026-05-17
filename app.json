@@ -1,12 +1,12 @@
 {
   "expo": {
-    "name": "leaside-elite-connect",
+    "name": "Leaside Elite Connect",
     "slug": "leaside-elite-connect",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "leasideeliteconnect",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true
@@ -33,9 +33,9 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff",
+          "backgroundColor": "#091628",
           "dark": {
-            "backgroundColor": "#000000"
+            "backgroundColor": "#091628"
           }
         }
       ]
