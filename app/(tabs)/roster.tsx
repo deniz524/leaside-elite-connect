@@ -66,7 +66,7 @@ export default function RosterScreen() {
   const { players, currentUser, team } = useApp();
   const isWebDesktop = useIsWebDesktop();
   const role = currentUser?.role;
-  const myPlayerId = currentUser?.playerId;
+  const myUserId = currentUser?.id;
 
   if (isWebDesktop) {
     return (
@@ -76,9 +76,9 @@ export default function RosterScreen() {
     );
   }
 
-  const canViewPlayer = (playerId: string) => {
+  const canViewPlayer = (player: Player) => {
     if (role === 'admin' || role === 'coach' || role === 'head_coach') return true;
-    return playerId === myPlayerId;
+    return player.parentId === myUserId;
   };
 
   const sorted = [...players].sort((a, b) => a.jerseyNumber - b.jerseyNumber);
@@ -103,7 +103,7 @@ export default function RosterScreen() {
               <RosterRow
                 key={player.id}
                 player={player}
-                canView={canViewPlayer(player.id)}
+                canView={canViewPlayer(player)}
               />
             ))}
           </View>

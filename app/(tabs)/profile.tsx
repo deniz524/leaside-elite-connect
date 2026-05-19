@@ -12,10 +12,10 @@ import { WebShell } from '@/components/web/WebShell';
 import { WebProfile } from '@/components/web/WebProfile';
 
 export default function ProfileTab() {
-  const { currentUser, getPlayerById, logout, team } = useApp();
+  const { currentUser, logout, team, players } = useApp();
   const router = useRouter();
   const isWebDesktop = useIsWebDesktop();
-  const player = currentUser?.playerId ? getPlayerById(currentUser.playerId) : null;
+  const player = players.find(p => p.parentId === currentUser?.id) ?? null;
 
   if (!currentUser) return null;
 

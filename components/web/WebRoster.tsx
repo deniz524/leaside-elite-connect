@@ -130,9 +130,9 @@ export function WebRoster() {
   const [sort, setSort] = useState<SortKey>('jersey');
 
   const role = currentUser?.role;
-  const myPlayerId = currentUser?.playerId;
-  const canViewPlayer = (id: string) =>
-    role === 'admin' || role === 'coach' || role === 'head_coach' || id === myPlayerId;
+  const canViewPlayer = (p: Player) =>
+    role === 'admin' || role === 'coach' || role === 'head_coach' ||
+    p.parentId === currentUser?.id;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -177,16 +177,32 @@ export function WebRoster() {
         <SortChip label="Goals"     active={sort === 'goals'}  onPress={() => setSort('goals')} />
       </View>
 
-      <View style={gridStyles.grid}>
-        {filtered.map(p => (
-          <PlayerCard
-            key={p.id}
-            player={p}
-            canView={canViewPlayer(p.id)}
-            onPress={() => router.push(`/player/${p.id}`)}
-          />
-        ))}
-      </View>
+      {filtered.length === 0 ? (
+        <View style={emptyStyles.wrap}>
+          <Ionicons name="people-outline" size={26} color={LIGHT.inkDim} />
+          <Text style={emptyStyles.title}>
+            {players.length === 0 ? 'No players on the roster yet' : 'No players match your search'}
+          </Text>
+          <Text style={emptyStyles.body}>
+            {players.length === 0
+              ? (role === 'admin'
+                  ? 'Share the signup link from the Admin panel — parents create their account and add their child.'
+                  : 'Players will show up here as parents sign up.')
+              : 'Try a different name or jersey number.'}
+          </Text>
+        </View>
+      ) : (
+        <View style={gridStyles.grid}>
+          {filtered.map(p => (
+            <PlayerCard
+              key={p.id}
+              player={p}
+              canView={canViewPlayer(p)}
+              onPress={() => router.push(`/player/${p.id}`)}
+            />
+          ))}
+        </View>
+      )}
 
       {role === 'parent' ? (
         <View style={noteStyles.note}>
@@ -329,6 +345,20 @@ const cardStyles = StyleSheet.create({
   },
   badgeMoreText: { fontFamily: WEB_FONTS.bold, fontSize: 10, color: LIGHT.inkMuted },
   noBadge: { fontFamily: WEB_FONTS.body, fontSize: 11, color: LIGHT.inkDim },
+});
+
+const emptyStyles = StyleSheet.create({
+  wrap: {
+    alignItems: 'center', justifyContent: 'center',
+    paddingVertical: 56, paddingHorizontal: 24, gap: 6,
+    backgroundColor: LIGHT.paper,
+    borderRadius: 18, borderWidth: 1, borderColor: LIGHT.hairline,
+  },
+  title: { fontFamily: WEB_FONTS.heading, fontSize: 16, color: LIGHT.ink, marginTop: 8 },
+  body: {
+    fontFamily: WEB_FONTS.body, fontSize: 13, color: LIGHT.inkMuted,
+    textAlign: 'center', maxWidth: 420, lineHeight: 19,
+  },
 });
 
 const noteStyles = StyleSheet.create({

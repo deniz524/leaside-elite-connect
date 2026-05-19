@@ -10,6 +10,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '@/context/AppContext';
 import { COLORS, FONTS, TIERS } from '@/constants/theme';
 import { Badge, FifaAttributes } from '@/types';
+import { useIsWebDesktop } from '@/hooks/useIsWebDesktop';
+import { WebShell } from '@/components/web/WebShell';
+import { WebPlayerProfile } from '@/components/web/WebPlayerProfile';
 
 const { width } = Dimensions.get('window');
 const CARD_WIDTH = (width - 40 - 12) / 2;
@@ -91,9 +94,19 @@ export default function PlayerProfileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { getPlayerById, currentUser, team } = useApp();
+  const isWebDesktop = useIsWebDesktop();
   const player = getPlayerById(id ?? '');
 
   if (!player) {
+    if (isWebDesktop) {
+      return (
+        <WebShell>
+          <Text style={{ padding: 24, fontFamily: FONTS.body, color: COLORS.navy }}>
+            Player not found.
+          </Text>
+        </WebShell>
+      );
+    }
     return (
       <SafeAreaView style={styles.safe}>
         <Text style={styles.errorText}>Player not found.</Text>
@@ -105,7 +118,15 @@ export default function PlayerProfileScreen() {
     currentUser?.role === 'admin' ||
     currentUser?.role === 'coach' ||
     currentUser?.role === 'head_coach' ||
-    currentUser?.playerId === player.id;
+    player.parentId === currentUser?.id;
+
+  if (isWebDesktop) {
+    return (
+      <WebShell>
+        <WebPlayerProfile player={player} canView={canView} />
+      </WebShell>
+    );
+  }
 
   if (!canView) {
     return (

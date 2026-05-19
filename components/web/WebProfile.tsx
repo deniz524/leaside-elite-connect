@@ -29,16 +29,37 @@ function InfoRow({ icon, label, value, last }: {
   );
 }
 
+function currentSeasonLabel(now: Date = new Date()): string {
+  // Soccer convention: a "YYYY–YY" season runs ~Sep YYYY through Aug YYYY+1.
+  // Before September → we're still in the previous fall's season.
+  const month = now.getMonth(); // 0–11
+  const year = now.getFullYear();
+  const startYear = month >= 7 ? year : year - 1;
+  const endShort = String(startYear + 1).slice(-2);
+  return `${startYear}–${endShort}`;
+}
+
+function formatMemberSince(iso?: string): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+}
+
 export function WebProfile() {
-  const { currentUser, getPlayerById, logout, team } = useApp();
+  const { currentUser, logout, team, players } = useApp();
   const router = useRouter();
 
   if (!currentUser) return null;
 
-  const player = currentUser.playerId ? getPlayerById(currentUser.playerId) : null;
+  // Find the current user's player (parent → their kid), via parent_id.
+  const player = players.find(p => p.parentId === currentUser.id) ?? null;
   const roleLabel = {
     parent: 'Parent', coach: 'Coach', head_coach: 'Head Coach', admin: 'Admin',
   }[currentUser.role];
+
+  const season = currentSeasonLabel();
+  const memberSince = formatMemberSince(currentUser.createdAt);
 
   return (
     <View>
@@ -81,7 +102,7 @@ export function WebProfile() {
                 </View>
                 <View style={identityStyles.statDivider} />
                 <View style={identityStyles.statBlock}>
-                  <Text style={identityStyles.statValue}>2024–25</Text>
+                  <Text style={identityStyles.statValue}>{season}</Text>
                   <Text style={identityStyles.statLabel}>SEASON</Text>
                 </View>
                 <View style={identityStyles.statDivider} />
@@ -139,7 +160,7 @@ export function WebProfile() {
               <InfoRow icon="person-outline"   label="Role"         value={roleLabel} />
               <InfoRow icon="shield-outline"   label="Club"         value="Leaside Elite SC" />
               <InfoRow icon="key-outline"      label="Invite Code"  value={currentUser.inviteCode} />
-              <InfoRow icon="calendar-outline" label="Member Since" value="2024-09-01" last />
+              <InfoRow icon="calendar-outline" label="Member Since" value={memberSince} last />
             </View>
           </SectionCard>
         </View>
@@ -165,31 +186,7 @@ export function WebProfile() {
             </Pressable>
           ) : null}
 
-          <SectionCard
-            title="Notifications"
-            eyebrow="Preferences"
-            style={currentUser.role === 'admin' ? { marginTop: 24 } : undefined}
-            bodyPadding={false}
-          >
-            <View style={{ padding: 22, gap: 16 }}>
-              <PrefRow label="Game day reminders"      enabled />
-              <PrefRow label="Practice cancellations"  enabled />
-              <PrefRow label="Coach messages"          enabled />
-              <PrefRow label="Weekly content digest"   enabled={false} />
-            </View>
-          </SectionCard>
         </View>
-      </View>
-    </View>
-  );
-}
-
-function PrefRow({ label, enabled }: { label: string; enabled: boolean }) {
-  return (
-    <View style={prefStyles.row}>
-      <Text style={prefStyles.label}>{label}</Text>
-      <View style={[prefStyles.switch, enabled && prefStyles.switchOn]}>
-        <View style={[prefStyles.knob, enabled && prefStyles.knobOn]} />
       </View>
     </View>
   );
@@ -349,16 +346,3 @@ const adminStyles = StyleSheet.create({
   ctaText: { fontFamily: WEB_FONTS.subheading, fontSize: 12, color: LIGHT.gold },
 });
 
-const prefStyles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  label: { fontFamily: WEB_FONTS.body, fontSize: 13, color: LIGHT.ink },
-  switch: {
-    width: 34, height: 20, borderRadius: 10,
-    backgroundColor: LIGHT.creamSoft,
-    borderWidth: 1, borderColor: LIGHT.hairline,
-    padding: 2,
-  },
-  switchOn: { backgroundColor: LIGHT.emeraldFg, borderColor: LIGHT.emeraldFg },
-  knob: { width: 14, height: 14, borderRadius: 7, backgroundColor: LIGHT.inkDim },
-  knobOn: { backgroundColor: '#fff', transform: [{ translateX: 14 } as any] },
-});

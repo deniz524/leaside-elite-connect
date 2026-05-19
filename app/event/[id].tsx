@@ -44,10 +44,13 @@ export default function EventDetailScreen() {
   const goingCount = Object.values(event.rsvps).filter((v) => v === 'going').length;
   const totalPlayers = Object.keys(event.rsvps).length;
 
-  const myPlayerId = currentUser?.playerId;
+  const myPlayer = currentUser
+    ? players.find(p => p.parentId === currentUser.id)
+    : undefined;
+  const myPlayerId = myPlayer?.id;
   const myRsvp = myPlayerId ? event.rsvps[myPlayerId] : undefined;
   const role = currentUser?.role;
-  const canRsvp = role === 'parent' && myPlayerId;
+  const canRsvp = role === 'parent' && !!myPlayerId;
   const canSeeAll = role === 'admin' || role === 'coach' || role === 'head_coach';
 
   const handleRsvp = (status: RsvpStatus) => {

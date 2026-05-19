@@ -64,7 +64,10 @@ function NavRow({ item, active, onPress }: { item: NavItem; active: boolean; onP
   );
 }
 
-export function WebShell({ children }: { children: React.ReactNode }) {
+export function WebShell({
+  children,
+  disableScroll,
+}: { children: React.ReactNode; disableScroll?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const { currentUser, logout } = useApp();
@@ -141,14 +144,22 @@ export function WebShell({ children }: { children: React.ReactNode }) {
       </View>
 
       {/* MAIN CONTENT */}
-      <ScrollView
-        style={styles.main}
-        contentContainerStyle={styles.mainContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {children}
-        <View style={{ height: 64 }} />
-      </ScrollView>
+      {disableScroll ? (
+        <View style={[styles.main, { overflow: 'hidden' as any }]}>
+          <View style={[styles.mainContent, { flex: 1, paddingBottom: 24 }]}>
+            {children}
+          </View>
+        </View>
+      ) : (
+        <ScrollView
+          style={styles.main}
+          contentContainerStyle={styles.mainContent}
+          showsVerticalScrollIndicator={false}
+        >
+          {children}
+          <View style={{ height: 64 }} />
+        </ScrollView>
+      )}
     </View>
   );
 }
@@ -160,7 +171,11 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     backgroundColor: LIGHT.cream,
-    minHeight: '100%' as any,
+    // Lock the whole shell to viewport size so scrolling happens INSIDE the
+    // main content pane, not on the document. Sidebar stays put on every page.
+    ...(Platform.OS === 'web'
+      ? ({ height: '100vh', overflow: 'hidden' } as any)
+      : { minHeight: '100%' as any }),
   },
 
   // ── Sidebar ───────────────────────────────────────────────

@@ -7,6 +7,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useApp } from '@/context/AppContext';
 import { COLORS, FONTS } from '@/constants/theme';
+import { useIsWebDesktop } from '@/hooks/useIsWebDesktop';
+import { WebShell } from '@/components/web/WebShell';
+import { WebAdmin } from '@/components/web/WebAdmin';
 
 type Section = 'overview' | 'accounts' | 'events' | 'badges' | 'feed';
 
@@ -126,6 +129,15 @@ function QuickActions() {
 export default function AdminScreen() {
   const { players, events, team } = useApp();
   const [activeSection, setActiveSection] = useState<Section>('overview');
+  const isWebDesktop = useIsWebDesktop();
+
+  if (isWebDesktop) {
+    return (
+      <WebShell>
+        <WebAdmin />
+      </WebShell>
+    );
+  }
 
   const goingCount = events.reduce((acc, e) => {
     return acc + Object.values(e.rsvps).filter(v => v === 'going').length;

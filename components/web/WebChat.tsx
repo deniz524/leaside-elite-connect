@@ -1,13 +1,20 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  View, Text, StyleSheet, Pressable, TextInput, ScrollView, Platform,
+  View, Text, StyleSheet, Pressable, TextInput, ScrollView, Platform, Animated,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '@/context/AppContext';
-import { FONTS, WEB_FONTS, LIGHT } from '@/constants/theme';
+import { WEB_FONTS, LIGHT } from '@/constants/theme';
 import { PageHeader } from './PageHeader';
 import { Pill } from './Pill';
-import { Message } from '@/types';
+import { Message, Team } from '@/types';
+import {
+  loadAllTeams, loadMessages, sendMessage as sendMessageQuery,
+  loadReactionsForTeam, toggleReaction, ReactionRow,
+} from '@/lib/queries';
+import { supabase } from '@/lib/supabase';
+
+const QUICK_EMOJIS = ['👍', '❤️', '🎉', '😂', '🔥', '⚽', '💯', '👏'];
 
 function getInitials(name: string) {
   return name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
@@ -28,22 +35,133 @@ function formatDayHeader(iso: string) {
   return `${days[d.getDay()]}, ${months[d.getMonth()]} ${d.getDate()}`;
 }
 
-function MessageBubble({ message, isOwn }: { message: Message; isOwn: boolean }) {
+function ReactionBar({
+  reactions, currentUserId, onToggle, align,
+}: {
+  reactions: ReactionRow[];
+  currentUserId: string | null;
+  onToggle: (emoji: string) => void;
+  align: 'left' | 'right';
+}) {
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  // Group reactions by emoji
+  const groups = new Map<string, { count: number; mine: boolean }>();
+  reactions.forEach(r => {
+    const g = groups.get(r.emoji) ?? { count: 0, mine: false };
+    g.count += 1;
+    if (r.user_id === currentUserId) g.mine = true;
+    groups.set(r.emoji, g);
+  });
+  const entries = Array.from(groups.entries());
+
+  return (
+    <View style={[
+      reactionStyles.bar,
+      align === 'right' && { justifyContent: 'flex-end' },
+    ]}>
+      {entries.map(([emoji, { count, mine }]) => (
+        <Pressable
+          key={emoji}
+          onPress={() => onToggle(emoji)}
+          style={({ hovered }: any) => [
+            reactionStyles.chip,
+            mine && reactionStyles.chipActive,
+            hovered && !mine && reactionStyles.chipHover,
+          ]}
+        >
+          <Text style={reactionStyles.chipEmoji}>{emoji}</Text>
+          <Text style={[reactionStyles.chipCount, mine && reactionStyles.chipCountActive]}>
+            {count}
+          </Text>
+        </Pressable>
+      ))}
+
+      <View style={{ position: 'relative' }}>
+        <Pressable
+          onPress={() => setPickerOpen(o => !o)}
+          style={({ hovered }: any) => [
+            reactionStyles.addBtn,
+            hovered && reactionStyles.addBtnHover,
+            pickerOpen && reactionStyles.addBtnHover,
+          ]}
+        >
+          <Ionicons name="happy-outline" size={14} color={LIGHT.inkMuted} />
+        </Pressable>
+
+        {pickerOpen ? (
+          <>
+            <Pressable
+              onPress={() => setPickerOpen(false)}
+              style={reactionStyles.pickerScrim as any}
+            />
+            <View style={[
+              reactionStyles.picker,
+              align === 'right' ? { right: 0 } : { left: 0 },
+            ]}>
+              {QUICK_EMOJIS.map(e => (
+                <Pressable
+                  key={e}
+                  onPress={() => { onToggle(e); setPickerOpen(false); }}
+                  style={({ hovered }: any) => [
+                    reactionStyles.pickerBtn,
+                    hovered && reactionStyles.pickerBtnHover,
+                  ]}
+                >
+                  <Text style={reactionStyles.pickerEmoji}>{e}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function MessageBubble({
+  message, isOwn, reactions, currentUserId, onToggleReaction,
+}: {
+  message: Message; isOwn: boolean;
+  reactions: ReactionRow[];
+  currentUserId: string | null;
+  onToggleReaction: (emoji: string) => void;
+}) {
   const isStaff = message.senderRole === 'coach' || message.senderRole === 'head_coach' || message.senderRole === 'admin';
+
+  // Mount animation: fade in + slight slide up.
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(8)).current;
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(opacity, { toValue: 1, duration: 220, useNativeDriver: true }),
+      Animated.spring(translateY, { toValue: 0, useNativeDriver: true, friction: 8, tension: 60 }),
+    ]).start();
+  }, []);
+
+  const animStyle = { opacity, transform: [{ translateY }] };
 
   if (isOwn) {
     return (
-      <View style={bubbleStyles.ownRow}>
-        <View style={bubbleStyles.ownBubble}>
-          <Text style={bubbleStyles.ownText}>{message.text}</Text>
-          <Text style={bubbleStyles.ownTime}>{formatTime(message.timestamp)}</Text>
+      <Animated.View style={[bubbleStyles.ownRow, animStyle]}>
+        <View style={{ alignItems: 'flex-end' }}>
+          <View style={bubbleStyles.ownBubble}>
+            <Text style={bubbleStyles.ownText}>{message.text}</Text>
+            <Text style={bubbleStyles.ownTime}>{formatTime(message.timestamp)}</Text>
+          </View>
+          <ReactionBar
+            reactions={reactions}
+            currentUserId={currentUserId}
+            onToggle={onToggleReaction}
+            align="right"
+          />
         </View>
-      </View>
+      </Animated.View>
     );
   }
 
   return (
-    <View style={bubbleStyles.otherRow}>
+    <Animated.View style={[bubbleStyles.otherRow, animStyle]}>
       <View style={bubbleStyles.avatar}>
         <Text style={bubbleStyles.avatarInitials}>{getInitials(message.senderName)}</Text>
       </View>
@@ -63,8 +181,14 @@ function MessageBubble({ message, isOwn }: { message: Message; isOwn: boolean })
           {isStaff ? <View style={bubbleStyles.staffStripe} /> : null}
           <Text style={bubbleStyles.otherText}>{message.text}</Text>
         </View>
+        <ReactionBar
+          reactions={reactions}
+          currentUserId={currentUserId}
+          onToggle={onToggleReaction}
+          align="left"
+        />
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -95,11 +219,173 @@ function ChannelRow({ name, last, active, onPress, unread }: {
 }
 
 export function WebChat() {
-  const { messages, sendMessage, currentUser, team } = useApp();
+  const { currentUser, team } = useApp();
   const [inputText, setInputText] = useState('');
   const scrollRef = useRef<ScrollView>(null);
+  const currentUserId = currentUser?.id ?? null;
 
-  const teamMessages = messages.filter(m => m.teamId === 'team-u10-elite');
+  // Reactions for the currently-selected team
+  const [reactions, setReactions] = useState<ReactionRow[]>([]);
+
+  async function handleToggleReaction(messageId: string, emoji: string) {
+    // optimistic update
+    setReactions(prev => {
+      const exists = prev.some(r =>
+        r.message_id === messageId && r.user_id === currentUserId && r.emoji === emoji
+      );
+      if (exists) {
+        return prev.filter(r =>
+          !(r.message_id === messageId && r.user_id === currentUserId && r.emoji === emoji)
+        );
+      }
+      if (!currentUserId) return prev;
+      return [...prev, { message_id: messageId, user_id: currentUserId, emoji }];
+    });
+    await toggleReaction(messageId, emoji);
+  }
+
+  // Admin sees a list of every team they can switch between.
+  // Parents/coaches stay locked to their own team.
+  const isAdmin = currentUser?.role === 'admin';
+
+  const [allTeams, setAllTeams] = useState<Team[]>([]);
+  const [selectedTeamId, setSelectedTeamId] = useState<string | null>(
+    team.id || null,
+  );
+  const [teamMessages, setTeamMessages] = useState<Message[]>([]);
+
+  const selectedTeam: Team | null =
+    allTeams.find(t => t.id === selectedTeamId)
+    ?? (team.id ? team : null);
+
+  // Load available teams once we know the user's role
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (isAdmin) {
+        const ts = await loadAllTeams();
+        if (cancelled) return;
+        setAllTeams(ts);
+        // Stay on the current selection if it still exists; otherwise pick first.
+        if (!ts.find(t => t.id === selectedTeamId) && ts.length > 0) {
+          setSelectedTeamId(ts[0].id);
+        }
+      } else {
+        setAllTeams(team.id ? [team] : []);
+        if (team.id) setSelectedTeamId(team.id);
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin, team.id]);
+
+  // Load messages + reactions whenever the selected team changes
+  useEffect(() => {
+    if (!selectedTeamId) { setTeamMessages([]); setReactions([]); return; }
+    let cancelled = false;
+    (async () => {
+      const [ms, rs] = await Promise.all([
+        loadMessages(selectedTeamId),
+        loadReactionsForTeam(selectedTeamId),
+      ]);
+      if (cancelled) return;
+      setTeamMessages(ms);
+      setReactions(rs);
+    })();
+    return () => { cancelled = true; };
+  }, [selectedTeamId]);
+
+  // Realtime: subscribe to message + reaction changes on the selected team.
+  // We append directly from the payload instead of refetching, so new bubbles
+  // appear immediately without a round-trip to /messages.
+  useEffect(() => {
+    if (!selectedTeamId) return;
+    let cancelled = false;
+    let activeChannel: ReturnType<typeof supabase.channel> | null = null;
+
+    (async () => {
+      // Make sure the realtime websocket carries the user's JWT — otherwise
+      // RLS silently drops postgres_changes events for this client.
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.access_token) {
+        supabase.realtime.setAuth(session.access_token);
+      }
+      if (cancelled) return;
+
+      activeChannel = supabase
+        .channel(`chat:team:${selectedTeamId}`)
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'messages', filter: `team_id=eq.${selectedTeamId}` },
+          async (payload: any) => {
+            const row = payload.new;
+            if (!row) return;
+            // Look up sender profile for the name/role chip.
+            const { data: prof } = await supabase
+              .from('profiles')
+              .select('full_name, role')
+              .eq('id', row.sender_id)
+              .maybeSingle();
+            const incoming: Message = {
+              id: row.id,
+              teamId: row.team_id,
+              senderId: row.sender_id,
+              senderName: prof?.full_name ?? 'Member',
+              senderRole: (prof?.role ?? 'parent') as any,
+              text: row.body,
+              timestamp: row.created_at,
+            };
+            setTeamMessages(prev => {
+              if (prev.some(m => m.id === incoming.id)) return prev;
+              // Replace a matching optimistic temp row from the same sender.
+              const withoutTemp = prev.filter(m =>
+                !(m.id.startsWith('temp-')
+                  && m.senderId === incoming.senderId
+                  && m.text === incoming.text)
+              );
+              return [...withoutTemp, incoming];
+            });
+          },
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'message_reactions' },
+          async () => {
+            // Reactions table has no team_id column; just refetch all for this team.
+            const fresh = await loadReactionsForTeam(selectedTeamId);
+            setReactions(fresh);
+          },
+        )
+        .subscribe();
+    })();
+
+    return () => {
+      cancelled = true;
+      if (activeChannel) supabase.removeChannel(activeChannel);
+    };
+  }, [selectedTeamId]);
+
+  async function sendMessage(text: string) {
+    if (!selectedTeamId || !currentUser) return;
+    // Optimistic append so the bubble shows instantly. The realtime INSERT
+    // handler will refetch and replace this temp row with the server row.
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const optimistic: Message = {
+      id: tempId,
+      teamId: selectedTeamId,
+      senderId: currentUser.id,
+      senderName: currentUser.name,
+      senderRole: currentUser.role,
+      text,
+      timestamp: new Date().toISOString(),
+    };
+    setTeamMessages(prev => [...prev, optimistic]);
+    try {
+      await sendMessageQuery(selectedTeamId, text);
+    } catch {
+      setTeamMessages(prev => prev.filter(m => m.id !== tempId));
+    }
+  }
 
   // Group by day
   const grouped = teamMessages.reduce((acc: { day: string; items: Message[] }[], m) => {
@@ -118,54 +404,81 @@ export function WebChat() {
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
   };
 
+  // Initial scroll-to-bottom when the chat first mounts.
   useEffect(() => {
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: false }), 200);
   }, []);
 
+  // Whenever a new message arrives (sent by us OR pushed via realtime),
+  // smoothly scroll to bottom so the new bubble is visible.
+  useEffect(() => {
+    if (teamMessages.length === 0) return;
+    const t = setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 60);
+    return () => clearTimeout(t);
+  }, [teamMessages.length]);
+
   return (
-    <View>
+    <View style={{ flex: 1, minHeight: 0 as any }}>
       <PageHeader
         eyebrow="Communications"
         title="Team Chat"
-        subtitle={`Connect with coaches and families on the ${team.name} squad.`}
-        right={
-          <View style={headerStyles.statusRow}>
-            <View style={headerStyles.onlineDot} />
-            <Text style={headerStyles.statusText}>12 members · 3 online</Text>
-          </View>
+        subtitle={
+          isAdmin
+            ? 'Every team in the club. Pick a channel on the left.'
+            : `Connect with coaches and families on the ${team.name} squad.`
         }
       />
 
       <View style={styles.layout}>
         {/* Channel list */}
         <View style={styles.sidebar}>
-          <Text style={styles.sidebarLabel}>CHANNELS</Text>
-          <ChannelRow
-            name={team.name}
-            last="Coach Marcus · GAME DAY REMINDER..."
-            active
-          />
-          <ChannelRow
-            name="Coaches Only"
-            last="Substitution rotations for Sat..."
-            unread={2}
-          />
-          <ChannelRow
-            name="Parents"
-            last="Carpool coordination for game..."
-          />
+          <Text style={styles.sidebarLabel}>
+            {isAdmin ? `TEAMS · ${allTeams.length}` : 'CHANNEL'}
+          </Text>
+          {allTeams.length === 0 ? (
+            <Text style={styles.sidebarEmpty}>No team yet</Text>
+          ) : (
+            allTeams.map(t => (
+              <ChannelRow
+                key={t.id}
+                name={t.name}
+                last={
+                  t.id === selectedTeamId
+                    ? (teamMessages.length === 0
+                        ? 'No messages yet'
+                        : teamMessages[teamMessages.length - 1].text.slice(0, 60))
+                    : t.ageGroup
+                }
+                active={t.id === selectedTeamId}
+                onPress={isAdmin ? () => setSelectedTeamId(t.id) : undefined}
+              />
+            ))
+          )}
 
-          <Text style={[styles.sidebarLabel, { marginTop: 22 }]}>DIRECT MESSAGES</Text>
-          <ChannelRow name="Coach Marcus"     last="Sure — see you Tuesday at 4." />
-          <ChannelRow name="Sarah Williams"   last="Thanks for the update!" />
+          {!isAdmin ? (
+            <>
+              <Text style={[styles.sidebarLabel, { marginTop: 22 }]}>COMING SOON</Text>
+              <Text style={styles.sidebarHint}>
+                Coaches-only channels, private parent threads, and direct messages will land in a future update.
+              </Text>
+            </>
+          ) : null}
         </View>
 
         {/* Conversation pane */}
         <View style={styles.thread}>
           <View style={styles.threadHeader}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.threadTitle}># {team.name}</Text>
-              <Text style={styles.threadSub}>Active channel · everyone on the squad</Text>
+              <Text style={styles.threadTitle}>
+                # {selectedTeam?.name ?? 'No channel selected'}
+              </Text>
+              <Text style={styles.threadSub}>
+                {selectedTeam
+                  ? `Active channel · everyone on ${selectedTeam.name}`
+                  : 'Select a team on the left'}
+              </Text>
             </View>
             <Pressable style={({ hovered }: any) => [styles.iconBtn, hovered && styles.iconBtnHover]}>
               <Ionicons name="search" size={16} color={LIGHT.inkMuted} />
@@ -181,22 +494,37 @@ export function WebChat() {
             contentContainerStyle={styles.messageContent}
             showsVerticalScrollIndicator={false}
           >
-            {grouped.map(g => (
-              <View key={g.day} style={styles.dayGroup}>
-                <View style={styles.dayHeader}>
-                  <View style={styles.dayLine} />
-                  <Text style={styles.dayText}>{g.day}</Text>
-                  <View style={styles.dayLine} />
-                </View>
-                {g.items.map(m => (
-                  <MessageBubble
-                    key={m.id}
-                    message={m}
-                    isOwn={m.senderId === currentUser?.id}
-                  />
-                ))}
+            {grouped.length === 0 ? (
+              <View style={styles.emptyWrap}>
+                <Ionicons name="chatbubbles-outline" size={26} color={LIGHT.inkDim} />
+                <Text style={styles.emptyTitle}>No messages yet</Text>
+                <Text style={styles.emptyBody}>
+                  {team.id
+                    ? 'Say hi to the team — your message will be the first one in this channel.'
+                    : 'You need to be on a team before chat goes live.'}
+                </Text>
               </View>
-            ))}
+            ) : (
+              grouped.map(g => (
+                <View key={g.day} style={styles.dayGroup}>
+                  <View style={styles.dayHeader}>
+                    <View style={styles.dayLine} />
+                    <Text style={styles.dayText}>{g.day}</Text>
+                    <View style={styles.dayLine} />
+                  </View>
+                  {g.items.map(m => (
+                    <MessageBubble
+                      key={m.id}
+                      message={m}
+                      isOwn={m.senderId === currentUser?.id}
+                      reactions={reactions.filter(r => r.message_id === m.id)}
+                      currentUserId={currentUserId}
+                      onToggleReaction={(emoji) => handleToggleReaction(m.id, emoji)}
+                    />
+                  ))}
+                </View>
+              ))
+            )}
           </ScrollView>
 
           <View style={styles.inputBar}>
@@ -244,26 +572,12 @@ export function WebChat() {
   );
 }
 
-const headerStyles = StyleSheet.create({
-  statusRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    paddingHorizontal: 12, paddingVertical: 8,
-    backgroundColor: LIGHT.paper,
-    borderWidth: 1, borderColor: LIGHT.hairline,
-    borderRadius: 999,
-  },
-  onlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: LIGHT.emeraldFg },
-  statusText: { fontFamily: WEB_FONTS.body, fontSize: 12, color: LIGHT.inkSoft },
-});
-
 const styles = StyleSheet.create({
   layout: {
+    flex: 1,
+    minHeight: 0 as any,
     flexDirection: 'row',
     gap: 20,
-    // Web flexbox: fill viewport minus header/padding; keep a sane floor.
-    ...(Platform.OS === 'web'
-      ? ({ height: 'calc(100vh - 260px)' as any, minHeight: 560 } as any)
-      : { height: 720 }),
   },
   sidebar: {
     width: 260,
@@ -275,6 +589,14 @@ const styles = StyleSheet.create({
   sidebarLabel: {
     fontFamily: WEB_FONTS.subheading, fontSize: 10, letterSpacing: 0.8,
     color: LIGHT.inkMuted, marginBottom: 6, paddingHorizontal: 8, textTransform: 'uppercase',
+  },
+  sidebarEmpty: {
+    fontFamily: WEB_FONTS.body, fontSize: 12, color: LIGHT.inkMuted,
+    paddingHorizontal: 8, paddingVertical: 6,
+  },
+  sidebarHint: {
+    fontFamily: WEB_FONTS.body, fontSize: 11, color: LIGHT.inkMuted,
+    paddingHorizontal: 8, lineHeight: 16,
   },
 
   thread: {
@@ -318,6 +640,17 @@ const styles = StyleSheet.create({
   dayLine: { flex: 1, height: 1, backgroundColor: LIGHT.hairlineSoft },
   dayText: {
     fontFamily: WEB_FONTS.subheading, fontSize: 10, letterSpacing: 0.8, color: LIGHT.inkMuted, textTransform: 'uppercase',
+  },
+
+  emptyWrap: {
+    flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40, gap: 6,
+  },
+  emptyTitle: {
+    fontFamily: WEB_FONTS.heading, fontSize: 16, color: LIGHT.ink, marginTop: 6,
+  },
+  emptyBody: {
+    fontFamily: WEB_FONTS.body, fontSize: 13, color: LIGHT.inkMuted,
+    textAlign: 'center', maxWidth: 360, lineHeight: 19,
   },
 
   inputBar: {
@@ -425,4 +758,58 @@ const bubbleStyles = StyleSheet.create({
     width: 3, backgroundColor: LIGHT.gold,
   },
   otherText: { fontFamily: WEB_FONTS.body, fontSize: 14, color: LIGHT.ink, lineHeight: 20, paddingLeft: 6 },
+});
+
+const reactionStyles = StyleSheet.create({
+  bar: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    flexWrap: 'wrap', marginTop: 6,
+  },
+  chip: {
+    flexDirection: 'row', alignItems: 'center', gap: 5,
+    paddingHorizontal: 8, paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: LIGHT.paper,
+    borderWidth: 1, borderColor: LIGHT.hairline,
+    ...(Platform.OS === 'web' ? ({ transitionDuration: '120ms' } as any) : null),
+  },
+  chipHover: { borderColor: LIGHT.goldDeep, backgroundColor: LIGHT.creamSoft },
+  chipActive: { backgroundColor: 'rgba(212,168,83,0.18)', borderColor: LIGHT.goldDeep },
+  chipEmoji: { fontSize: 13 },
+  chipCount: { fontFamily: WEB_FONTS.bold, fontSize: 11, color: LIGHT.inkSoft },
+  chipCountActive: { color: LIGHT.goldDeep },
+
+  addBtn: {
+    width: 26, height: 26, borderRadius: 13,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: LIGHT.paper,
+    borderWidth: 1, borderColor: LIGHT.hairlineSoft,
+    ...(Platform.OS === 'web' ? ({ transitionDuration: '120ms' } as any) : null),
+  },
+  addBtnHover: { borderColor: LIGHT.goldDeep, backgroundColor: LIGHT.creamSoft },
+
+  pickerScrim: {
+    position: 'fixed' as any, top: 0, left: 0, right: 0, bottom: 0,
+    zIndex: 99,
+  },
+  picker: {
+    position: 'absolute',
+    top: 32,
+    flexDirection: 'row', gap: 2,
+    padding: 6,
+    backgroundColor: LIGHT.paper,
+    borderRadius: 12,
+    borderWidth: 1, borderColor: LIGHT.hairline,
+    zIndex: 100,
+    ...(Platform.OS === 'web'
+      ? ({ boxShadow: '0 10px 24px -12px rgba(13,27,46,0.20)' } as any)
+      : null),
+  },
+  pickerBtn: {
+    width: 32, height: 32, borderRadius: 8,
+    alignItems: 'center', justifyContent: 'center',
+    ...(Platform.OS === 'web' ? ({ transitionDuration: '100ms' } as any) : null),
+  },
+  pickerBtnHover: { backgroundColor: LIGHT.creamSoft },
+  pickerEmoji: { fontSize: 18 },
 });

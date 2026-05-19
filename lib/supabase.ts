@@ -18,5 +18,14 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true, // needed for magic-link callbacks on web
+    // Use implicit (hash-based) flow for magic links — more reliable than
+    // PKCE when the user might click the link in a different browser/tab
+    // than the one that requested it.
+    flowType: 'implicit',
   },
 });
+
+// Expose to window for ad-hoc debugging in the browser console.
+if (typeof window !== 'undefined') {
+  (window as any).supabase = supabase;
+}

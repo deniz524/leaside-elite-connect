@@ -14,19 +14,28 @@ import { COLORS } from '@/constants/theme';
 SplashScreen.preventAutoHideAsync();
 
 function RootLayoutNav() {
-  const { currentUser } = useApp();
+  const { currentUser, loading } = useApp();
   const segments = useSegments();
   const router = useRouter();
 
   useEffect(() => {
-    const inAuthGroup = segments[0] === 'login';
-    const inTabsGroup = segments[0] === '(tabs)';
-    if (!currentUser && !inAuthGroup) {
+    if (loading) return;
+
+    const first = segments[0] as string | undefined;
+    const inAuthGroup    = first === 'login';
+    const inOnboarding   = first === 'join';
+    const inProtectedApp = first === '(tabs)' || first === 'admin' || first === 'event' || first === 'player';
+
+    if (!currentUser && inProtectedApp) {
       router.replace('/login');
     } else if (currentUser && inAuthGroup) {
       router.replace('/(tabs)');
+    } else if (currentUser && first === 'admin' && currentUser.role !== 'admin') {
+      // Non-admins (parent/coach) can't access /admin even via direct URL.
+      router.replace('/(tabs)');
     }
-  }, [currentUser, segments]);
+    // Onboarding (/join) is accessible signed-in OR signed-out — don't redirect.
+  }, [currentUser, loading, segments]);
 
   return (
     <Stack
@@ -39,10 +48,11 @@ function RootLayoutNav() {
       }}
     >
       <Stack.Screen name="login"        options={{ headerShown: false }} />
+      <Stack.Screen name="join/index"   options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)"       options={{ headerShown: false }} />
       <Stack.Screen name="player/[id]"  options={{ headerShown: false }} />
       <Stack.Screen name="event/[id]"   options={{ title: 'Event Details' }} />
-      <Stack.Screen name="admin/index"  options={{ title: 'Admin Dashboard' }} />
+      <Stack.Screen name="admin/index"  options={{ headerShown: false }} />
     </Stack>
   );
 }

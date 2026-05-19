@@ -133,16 +133,19 @@ export function WebHomeDashboard() {
   const { currentUser, events, players, messages, team, feedItems } = useApp();
   const router = useRouter();
 
-  const player = currentUser?.playerId
-    ? players.find(p => p.id === currentUser.playerId)
+  // Find the current user's own player (if they're a parent with a linked kid)
+  const player = currentUser
+    ? players.find(p => p.parentId === currentUser.id) ?? null
     : null;
 
   const totalGoals    = players.reduce((a, p) => a + p.stats.goals, 0);
   const totalBadges   = players.reduce((a, p) => a + p.badges.length, 0);
-  const goingThisWeek = events.reduce(
-    (a, e) => a + Object.values(e.rsvps).filter(v => v === 'going').length,
-    0,
-  );
+
+  const gameCount     = events.filter(e => e.type === 'game').length;
+  const practiceCount = events.filter(e => e.type === 'practice').length;
+  const eventBreakdown =
+    events.length === 0 ? 'None scheduled'
+      : `${gameCount} game${gameCount === 1 ? '' : 's'} · ${practiceCount} practice${practiceCount === 1 ? '' : 's'}`;
 
   const topPerformers = [...players]
     .sort((a, b) => b.points - a.points)
@@ -150,6 +153,7 @@ export function WebHomeDashboard() {
 
   const upcoming = events.slice(0, 4);
   const firstName = (currentUser?.name ?? '').split(' ')[0] ?? 'Member';
+  const hasRealTeam = !!team.id; // PLACEHOLDER_TEAM has empty id
 
   return (
     <View>
@@ -184,32 +188,28 @@ export function WebHomeDashboard() {
           icon="people"
           label="Roster"
           value={players.length}
-          caption="Active players"
-          delta={{ value: '+2 this month', direction: 'up' }}
+          caption={players.length === 0 ? 'No players yet' : `Active player${players.length === 1 ? '' : 's'}`}
         />
         <StatCard
           tone="gold"
           icon="calendar"
-          label="Upcoming"
+          label="Events"
           value={events.length}
-          caption="Events this week"
-          delta={{ value: '1 game · 2 practice', direction: 'flat' }}
+          caption={eventBreakdown}
         />
         <StatCard
           tone="emerald"
           icon="football"
           label="Goals"
           value={totalGoals}
-          caption="Scored this season"
-          delta={{ value: '+5 vs last month', direction: 'up' }}
+          caption={totalGoals === 0 ? 'No goals scored yet' : 'Scored this season'}
         />
         <StatCard
           tone="coral"
           icon="trophy"
           label="Badges"
           value={totalBadges}
-          caption="Awarded to players"
-          delta={{ value: 'No change', direction: 'flat' }}
+          caption={totalBadges === 0 ? 'No badges awarded yet' : 'Awarded to players'}
         />
       </View>
 
@@ -218,54 +218,31 @@ export function WebHomeDashboard() {
         {/* THIS WEEK */}
         <View style={styles.colMain}>
           <SectionCard
-            title="This Week"
+            title="Upcoming"
             eyebrow="Schedule"
-            actionLabel="View all"
+            actionLabel={events.length > 0 ? 'View all' : undefined}
             onAction={() => router.push('/(tabs)/schedule')}
             bodyPadding={false}
           >
-            <View style={{ paddingHorizontal: 6, paddingVertical: 6 }}>
-              {upcoming.map((e) => (
-                <EventRow
-                  key={e.id}
-                  event={e}
-                  onPress={() => router.push(`/event/${e.id}`)}
-                />
-              ))}
-            </View>
-          </SectionCard>
-
-          {/* RECENT ACTIVITY */}
-          <SectionCard
-            title="Recent Activity"
-            eyebrow="Club"
-            style={{ marginTop: 24 }}
-          >
-            <ActivityRow
-              icon="trophy"
-              color={LIGHT.goldFg}
-              text='Liam Chen earned "Hat Trick Hero" badge'
-              time="2 days ago"
-            />
-            <ActivityRow
-              icon="calendar"
-              color={LIGHT.blueFg}
-              text="U10 Elite vs North Toronto FC added for Apr 26"
-              time="3 days ago"
-            />
-            <ActivityRow
-              icon="medal"
-              color={LIGHT.emeraldFg}
-              text="Emma Rodriguez reached Silver tier"
-              time="5 days ago"
-            />
-            <ActivityRow
-              icon="newspaper"
-              color={LIGHT.plumFg}
-              text='New article "Mental Prep Before Game Day" published'
-              time="9 days ago"
-              isLast
-            />
+            {upcoming.length === 0 ? (
+              <View style={emptyStyles.wrap}>
+                <Ionicons name="calendar-outline" size={22} color={LIGHT.inkDim} />
+                <Text style={emptyStyles.title}>No events scheduled</Text>
+                <Text style={emptyStyles.body}>
+                  Games and practices will appear here once they're added.
+                </Text>
+              </View>
+            ) : (
+              <View style={{ paddingHorizontal: 6, paddingVertical: 6 }}>
+                {upcoming.map((e) => (
+                  <EventRow
+                    key={e.id}
+                    event={e}
+                    onPress={() => router.push(`/event/${e.id}`)}
+                  />
+                ))}
+              </View>
+            )}
           </SectionCard>
         </View>
 
@@ -323,59 +300,61 @@ export function WebHomeDashboard() {
             </View>
           ) : null}
 
-          {/* LEADERBOARD */}
-          <SectionCard
-            title="Top Performers"
-            eyebrow="Season"
-            actionLabel="Full roster"
-            onAction={() => router.push('/(tabs)/roster')}
-            bodyPadding={false}
-            style={player ? { marginTop: 24 } : undefined}
-          >
-            <View style={{ paddingHorizontal: 6, paddingVertical: 6 }}>
-              {topPerformers.map((p, i) => (
-                <PerformerRow
-                  key={p.id}
-                  player={p}
-                  rank={i + 1}
-                  onPress={() => router.push(`/player/${p.id}`)}
-                />
-              ))}
-            </View>
-          </SectionCard>
+          {/* LEADERBOARD — only shown when there are real players */}
+          {topPerformers.length > 0 ? (
+            <SectionCard
+              title="Top Performers"
+              eyebrow="Season"
+              actionLabel="Full roster"
+              onAction={() => router.push('/(tabs)/roster')}
+              bodyPadding={false}
+              style={player ? { marginTop: 24 } : undefined}
+            >
+              <View style={{ paddingHorizontal: 6, paddingVertical: 6 }}>
+                {topPerformers.map((p, i) => (
+                  <PerformerRow
+                    key={p.id}
+                    player={p}
+                    rank={i + 1}
+                    onPress={() => router.push(`/player/${p.id}`)}
+                  />
+                ))}
+              </View>
+            </SectionCard>
+          ) : (
+            <SectionCard
+              title="Roster"
+              eyebrow="Players"
+              style={player ? { marginTop: 24 } : undefined}
+            >
+              <View style={emptyStyles.wrap}>
+                <Ionicons name="people-outline" size={22} color={LIGHT.inkDim} />
+                <Text style={emptyStyles.title}>No players yet</Text>
+                <Text style={emptyStyles.body}>
+                  {currentUser?.role === 'admin'
+                    ? 'Share the signup link from the Admin panel — parents sign up and pick a team.'
+                    : 'Players will appear here once they join the team.'}
+                </Text>
+              </View>
+            </SectionCard>
+          )}
         </View>
-      </View>
-
-      {/* CLUB INSIGHTS — magazine row */}
-      <View style={{ marginTop: 24 }}>
-        <SectionCard
-          title="Club Insights"
-          eyebrow="From the coaches"
-          actionLabel="All articles"
-          onAction={() => {}}
-        >
-          <View style={insightStyles.grid}>
-            {feedItems.map((item) => (
-              <Pressable
-                key={item.id}
-                style={({ hovered }: any) => [insightStyles.card, hovered && insightStyles.cardHover]}
-              >
-                <View style={insightStyles.imageWrap}>
-                  <Image source={{ uri: item.coverImage }} style={insightStyles.image} />
-                </View>
-                <View style={insightStyles.cardBody}>
-                  <Text style={insightStyles.meta}>{item.readTime} MIN READ</Text>
-                  <Text style={insightStyles.title}>{item.title}</Text>
-                  <Text style={insightStyles.excerpt} numberOfLines={2}>{item.excerpt}</Text>
-                </View>
-              </Pressable>
-            ))}
-          </View>
-        </SectionCard>
       </View>
     </View>
   );
 }
+
+// ── Empty-state ──────────────────────────────────────────────
+const emptyStyles = StyleSheet.create({
+  wrap: { padding: 36, alignItems: 'center', gap: 6 },
+  title: {
+    fontFamily: WEB_FONTS.heading, fontSize: 14, color: LIGHT.ink, marginTop: 6,
+  },
+  body: {
+    fontFamily: WEB_FONTS.body, fontSize: 12, color: LIGHT.inkMuted,
+    textAlign: 'center', maxWidth: 360, lineHeight: 17,
+  },
+});
 
 // ── Top-level grid styles ────────────────────────────────────
 const styles = StyleSheet.create({

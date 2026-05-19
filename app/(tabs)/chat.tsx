@@ -67,13 +67,13 @@ export default function ChatScreen() {
 
   if (isWebDesktop) {
     return (
-      <WebShell>
+      <WebShell disableScroll>
         <WebChat />
       </WebShell>
     );
   }
 
-  const teamMessages = messages.filter((m) => m.teamId === 'team-u10-elite');
+  const teamMessages = messages; // already scoped to current team by AppContext
 
   const handleSend = () => {
     const trimmed = inputText.trim();

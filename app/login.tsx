@@ -1,29 +1,21 @@
 import React, { useState, useRef } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  Animated,
-  Dimensions,
+  View, Text, TextInput, TouchableOpacity, StyleSheet,
+  Image, KeyboardAvoidingView, Platform, ScrollView, Animated, Dimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useApp } from '@/context/AppContext';
 import { COLORS, FONTS } from '@/constants/theme';
 
-const { width, height } = Dimensions.get('window');
+const { height } = Dimensions.get('window');
 
 export default function LoginScreen() {
-  const [code, setCode] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const shakeAnim = useRef(new Animated.Value(0)).current;
-  const { login } = useApp();
+  const { signInWithPassword } = useApp();
 
   const shake = () => {
     Animated.sequence([
@@ -35,20 +27,21 @@ export default function LoginScreen() {
   };
 
   const handleLogin = async () => {
-    if (!code.trim()) {
-      setError('Please enter your invite code.');
-      shake();
-      return;
-    }
-    setLoading(true);
+    const trimmed = email.trim();
+    if (!trimmed.includes('@')) { setError('Enter a valid email.'); shake(); return; }
+    if (password.length < 1)    { setError('Enter your password.'); shake(); return; }
+
+    setSubmitting(true);
     setError('');
-    await new Promise((r) => setTimeout(r, 600));
-    const success = login(code);
-    setLoading(false);
-    if (!success) {
-      setError('Invalid invite code. Please check your email.');
+    const { error: err } = await signInWithPassword(trimmed, password);
+    setSubmitting(false);
+
+    if (err) {
+      setError(err);
       shake();
     }
+    // On success the auth listener in AppContext will load the profile and
+    // the root layout will route the user to /(tabs).
   };
 
   return (
@@ -58,7 +51,6 @@ export default function LoginScreen() {
       end={{ x: 1, y: 1 }}
       style={styles.container}
     >
-      {/* Gold geometric accent shapes */}
       <View style={styles.accentCircle1} />
       <View style={styles.accentCircle2} />
       <View style={styles.accentLine} />
@@ -72,7 +64,6 @@ export default function LoginScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Logo + Branding */}
           <View style={styles.brandSection}>
             <View style={styles.logoContainer}>
               <Image
@@ -84,25 +75,37 @@ export default function LoginScreen() {
             <Text style={styles.clubName}>LEASIDE ELITE{'\n'}CONNECT</Text>
             <View style={styles.taglineRow}>
               <View style={styles.taglineDivider} />
-              <Text style={styles.tagline}>MIDTOWN TORONTO · PREMIUM YOUTH DEVELOPMENT</Text>
+              <Text style={styles.tagline}>MIDTOWN TORONTO · MEMBER PORTAL</Text>
               <View style={styles.taglineDivider} />
             </View>
           </View>
 
-          {/* Login Card */}
           <Animated.View style={[styles.card, { transform: [{ translateX: shakeAnim }] }]}>
-            <Text style={styles.cardTitle}>MEMBER ACCESS</Text>
-            <Text style={styles.cardSubtitle}>Enter your invite code to access the club</Text>
+            <Text style={styles.cardTitle}>SIGN IN</Text>
+            <Text style={styles.cardSubtitle}>Use the email and password for your account.</Text>
 
             <View style={styles.inputContainer}>
               <TextInput
                 style={styles.input}
-                placeholder="ENTER INVITE CODE"
+                placeholder="Email"
                 placeholderTextColor={COLORS.textDim}
-                value={code}
-                onChangeText={(t) => { setCode(t); setError(''); }}
-                autoCapitalize="characters"
+                value={email}
+                onChangeText={(t) => { setEmail(t); setError(''); }}
+                autoCapitalize="none"
                 autoCorrect={false}
+                keyboardType="email-address"
+                returnKeyType="next"
+              />
+            </View>
+
+            <View style={[styles.inputContainer, { marginTop: 10 }]}>
+              <TextInput
+                style={styles.input}
+                placeholder="Password"
+                placeholderTextColor={COLORS.textDim}
+                value={password}
+                onChangeText={(t) => { setPassword(t); setError(''); }}
+                secureTextEntry
                 returnKeyType="go"
                 onSubmitEditing={handleLogin}
               />
@@ -111,10 +114,10 @@ export default function LoginScreen() {
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
             <TouchableOpacity
-              style={[styles.button, loading && styles.buttonLoading]}
+              style={[styles.button, submitting && styles.buttonLoading]}
               onPress={handleLogin}
               activeOpacity={0.85}
-              disabled={loading}
+              disabled={submitting}
             >
               <LinearGradient
                 colors={[COLORS.goldLight, COLORS.gold, COLORS.goldDark]}
@@ -122,24 +125,14 @@ export default function LoginScreen() {
                 end={{ x: 1, y: 0 }}
                 style={styles.buttonGradient}
               >
-                <Text style={styles.buttonText}>
-                  {loading ? 'VERIFYING...' : 'ENTER THE CLUB'}
-                </Text>
+                <Text style={styles.buttonText}>{submitting ? 'SIGNING IN...' : 'SIGN IN'}</Text>
               </LinearGradient>
             </TouchableOpacity>
 
             <Text style={styles.hintText}>
-              Invite codes are sent by the club admin to registered families.{'\n'}
-              No self-signup — this is an exclusive member platform.
+              New here? Use the signup link your admin sent you.
             </Text>
           </Animated.View>
-
-          {/* Demo hint */}
-          <View style={styles.demoHint}>
-            <Text style={styles.demoLabel}>DEMO CODES</Text>
-            <Text style={styles.demoCode}>Parent: LEASIDE2024</Text>
-            <Text style={styles.demoCode}>Coach: COACH2024 · Admin: ADMIN2024</Text>
-          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </LinearGradient>
@@ -178,77 +171,53 @@ const styles = StyleSheet.create({
   },
   logo: { width: 100, height: 100 },
   clubName: {
-    fontFamily: FONTS.display,
-    fontSize: 42, letterSpacing: 4,
-    color: COLORS.white, textAlign: 'center',
-    lineHeight: 44,
+    fontFamily: FONTS.display, fontSize: 42, letterSpacing: 4,
+    color: COLORS.white, textAlign: 'center', lineHeight: 44,
   },
   taglineRow: { flexDirection: 'row', alignItems: 'center', marginTop: 16, gap: 10 },
   taglineDivider: { flex: 1, height: 1, backgroundColor: COLORS.gold, opacity: 0.4 },
   tagline: {
-    fontFamily: FONTS.body,
-    fontSize: 9, letterSpacing: 1.5,
+    fontFamily: FONTS.body, fontSize: 9, letterSpacing: 1.5,
     color: COLORS.gold, textAlign: 'center',
   },
 
   card: {
     width: '100%', maxWidth: 440,
-    backgroundColor: COLORS.navyCard,
-    borderRadius: 16,
-    borderWidth: 1, borderColor: COLORS.border,
-    padding: 28,
+    backgroundColor: COLORS.navyCard, borderRadius: 16,
+    borderWidth: 1, borderColor: COLORS.border, padding: 28,
   },
   cardTitle: {
-    fontFamily: FONTS.display,
-    fontSize: 26, letterSpacing: 3,
+    fontFamily: FONTS.display, fontSize: 26, letterSpacing: 3,
     color: COLORS.white, marginBottom: 6,
   },
   cardSubtitle: {
-    fontFamily: FONTS.body,
-    fontSize: 13, color: COLORS.textMuted, marginBottom: 24,
+    fontFamily: FONTS.body, fontSize: 13,
+    color: COLORS.textMuted, marginBottom: 24, lineHeight: 18,
   },
 
   inputContainer: {
     borderWidth: 1, borderColor: COLORS.border,
-    borderRadius: 10, marginBottom: 8,
+    borderRadius: 10,
     backgroundColor: 'rgba(255,255,255,0.04)',
   },
   input: {
-    fontFamily: FONTS.bodyMedium,
-    fontSize: 16, letterSpacing: 3,
-    color: COLORS.white,
-    padding: 16,
-    textAlign: 'center',
+    fontFamily: FONTS.bodyMedium, fontSize: 15, color: COLORS.white,
+    padding: 14, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null),
   },
   errorText: {
-    fontFamily: FONTS.body,
-    fontSize: 12, color: COLORS.danger,
-    textAlign: 'center', marginBottom: 12,
+    fontFamily: FONTS.body, fontSize: 12, color: COLORS.danger,
+    textAlign: 'center', marginTop: 12,
   },
 
-  button: { borderRadius: 10, overflow: 'hidden', marginTop: 8 },
+  button: { borderRadius: 10, overflow: 'hidden', marginTop: 16 },
   buttonLoading: { opacity: 0.7 },
   buttonGradient: { paddingVertical: 16, alignItems: 'center', justifyContent: 'center' },
   buttonText: {
-    fontFamily: FONTS.display,
-    fontSize: 18, letterSpacing: 3,
-    color: COLORS.navy,
+    fontFamily: FONTS.display, fontSize: 18, letterSpacing: 3, color: COLORS.navy,
   },
 
   hintText: {
-    fontFamily: FONTS.body,
-    fontSize: 11, color: COLORS.textDim,
+    fontFamily: FONTS.body, fontSize: 11, color: COLORS.textDim,
     textAlign: 'center', marginTop: 20, lineHeight: 18,
-  },
-
-  demoHint: { marginTop: 32, alignItems: 'center' },
-  demoLabel: {
-    fontFamily: FONTS.display,
-    fontSize: 11, letterSpacing: 2,
-    color: COLORS.gold, marginBottom: 6,
-  },
-  demoCode: {
-    fontFamily: FONTS.body,
-    fontSize: 11, color: COLORS.textMuted, marginBottom: 2,
   },
 });

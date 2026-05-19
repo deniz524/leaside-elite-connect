@@ -68,10 +68,12 @@ function FeedCard({ item }: { item: FeedItem }) {
 }
 
 export default function HomeScreen() {
-  const { currentUser, events, feedItems, getPlayerById, team } = useApp();
+  const { currentUser, events, feedItems, team, players } = useApp();
   const router = useRouter();
   const isWebDesktop = useIsWebDesktop();
-  const player = currentUser?.playerId ? getPlayerById(currentUser.playerId) : null;
+  const player = currentUser
+    ? (players.find(p => p.parentId === currentUser.id) ?? null)
+    : null;
   const upcomingEvents = events.slice(0, 5);
 
   if (isWebDesktop) {

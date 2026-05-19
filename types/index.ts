@@ -35,6 +35,7 @@ export interface Player {
   jerseyNumber: number;
   photo?: string;
   teamId: string;
+  parentId?: string;
   stats: PlayerStats;
   attributes: FifaAttributes;
   badges: Badge[];
@@ -90,4 +91,5 @@ export interface AppUser {
   teamId?: string;
   avatar: string;
   inviteCode: string;
+  createdAt?: string;
 }
